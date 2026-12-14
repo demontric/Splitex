@@ -1,0 +1,1178 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Splitex — UPI Trip Expense Splitter</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet" />
+    <script src="https://cdn.tailwindcss.com/3.4.17"></script>
+    <script src="https://unpkg.com/lucide@0.460.0/dist/umd/lucide.min.js"></script>
+    <style>
+        body {
+            font-family: 'Inter', -apple-system, BlinkMacSystemFont, sans-serif;
+            background-color: #f1f5f9;
+            color: #0f172a;
+            -webkit-tap-highlight-color: transparent;
+        }
+        .glass-card {
+            background: #ffffff;
+            border: 1px solid #e2e8f0;
+            box-shadow: 0 1px 3px rgba(15, 23, 42, 0.04);
+        }
+        .tab-active {
+            background-color: #0f766e;
+            color: #ffffff;
+        }
+        .fade-in {
+            animation: fadeIn 0.18s ease-out;
+        }
+        @keyframes fadeIn {
+            from { opacity: 0; transform: translateY(4px); }
+            to { opacity: 1; transform: translateY(0); }
+        }
+    </style>
+</head>
+<body class="min-h-screen antialiased">
+<div id="app" class="max-w-lg mx-auto min-h-screen bg-slate-50 shadow-sm flex flex-col relative">
+    <!-- Top Header -->
+    <header class="sticky top-0 z-30 bg-white/95 backdrop-blur border-b border-slate-200 px-4 py-3 flex items-center justify-between gap-2">
+        <div class="flex items-center gap-2.5 min-w-0">
+            <button id="backToTripsBtn" type="button" class="hidden p-1.5 -ml-1.5 rounded-lg text-slate-600 hover:bg-slate-100" aria-label="Back to trips">
+                <i data-lucide="arrow-left" class="w-5 h-5"></i>
+            </button>
+            <div class="w-8 h-8 rounded-xl bg-teal-700 text-white flex items-center justify-center font-bold text-sm shrink-0">S</div>
+            <div class="truncate">
+                <h1 class="text-base font-bold tracking-tight text-slate-900 leading-tight">Splitex</h1>
+                <p id="headerSubtitle" class="text-[11px] text-slate-500 truncate">UPI Trip Expense Splitter</p>
+            </div>
+        </div>
+
+        <div class="flex items-center gap-2 shrink-0">
+            <button id="modeToggleBtn" type="button" class="px-2.5 py-1 rounded-full text-xs font-medium border transition-colors" title="Switch between Demo Mode and your Spring Boot backend">
+                Demo Mode
+            </button>
+            <button id="profileBtn" type="button" class="flex items-center gap-1.5 pl-1.5 pr-2.5 py-1 rounded-full bg-slate-100 hover:bg-slate-200 transition-colors">
+                <span id="currentUserInitial" class="w-6 h-6 rounded-full bg-teal-700 text-white text-xs font-semibold flex items-center justify-center">A</span>
+                <span id="currentUserName" class="text-xs font-medium text-slate-800 max-w-[72px] truncate">Aarav</span>
+            </button>
+        </div>
+    </header>
+
+    <!-- Main Content -->
+    <main id="mainContent" class="flex-1 p-4 pb-24 space-y-4">
+        <!-- Rendered dynamically -->
+    </main>
+
+    <!-- Floating Add Expense Button (shown in Active Trip view) -->
+    <button id="fabAddExpense" type="button" class="hidden fixed bottom-5 right-5 sm:right-[max(1.25rem,calc(50%-14.5rem))] z-30 flex items-center gap-2 bg-teal-700 hover:bg-teal-800 active:scale-95 text-white font-semibold text-sm px-4 py-3 rounded-full shadow-lg transition">
+        <i data-lucide="receipt" class="w-4 h-4"></i>
+        <span>Add Expense</span>
+    </button>
+</div>
+
+<!-- Modal Backdrop -->
+<div id="modalBackdrop" class="hidden fixed inset-0 z-50 bg-slate-900/50 backdrop-blur-[1px] flex items-end sm:items-center justify-center p-0 sm:p-4">
+    <div id="modalContent" class="w-full sm:max-w-md bg-white rounded-t-2xl sm:rounded-2xl shadow-xl max-h-[90vh] overflow-y-auto p-5 fade-in"></div>
+</div>
+
+<!-- Toast Container -->
+<div id="toast" class="hidden fixed bottom-20 left-1/2 -translate-x-1/2 z-50 bg-slate-900 text-white text-xs font-medium px-4 py-2.5 rounded-full shadow-lg max-w-[90vw] text-center"></div>
+
+<script>
+    // --- Helper: generate crisp sample SVG UPI QR data URI ---
+    function makeSampleQrSvg(label, upiId) {
+        const svg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 220 240" width="220" height="240">
+        <rect width="220" height="240" rx="14" fill="#ffffff" stroke="#e2e8f0" stroke-width="2"/>
+        <rect x="24" y="20" width="44" height="44" rx="6" fill="none" stroke="#0f172a" stroke-width="6"/>
+        <rect x="36" y="32" width="20" height="20" rx="2" fill="#0f172a"/>
+        <rect x="152" y="20" width="44" height="44" rx="6" fill="none" stroke="#0f172a" stroke-width="6"/>
+        <rect x="164" y="32" width="20" height="20" rx="2" fill="#0f172a"/>
+        <rect x="24" y="140" width="44" height="44" rx="6" fill="none" stroke="#0f172a" stroke-width="6"/>
+        <rect x="36" y="152" width="20" height="20" rx="2" fill="#0f172a"/>
+        <rect x="84" y="22" width="14" height="14" fill="#0f172a"/>
+        <rect x="108" y="22" width="28" height="14" fill="#0f172a"/>
+        <rect x="84" y="46" width="28" height="14" fill="#0f172a"/>
+        <rect x="124" y="46" width="14" height="28" fill="#0f172a"/>
+        <rect x="24" y="80" width="28" height="14" fill="#0f172a"/>
+        <rect x="64" y="80" width="14" height="42" fill="#0f172a"/>
+        <rect x="92" y="80" width="36" height="36" rx="6" fill="#0f766e"/>
+        <text x="110" y="103" text-anchor="middle" font-family="Inter,sans-serif" font-size="14" font-weight="700" fill="#ffffff">UPI</text>
+        <rect x="140" y="80" width="14" height="28" fill="#0f172a"/>
+        <rect x="166" y="80" width="30" height="14" fill="#0f172a"/>
+        <rect x="24" y="108" width="28" height="14" fill="#0f172a"/>
+        <rect x="166" y="108" width="14" height="28" fill="#0f172a"/>
+        <rect x="184" y="108" width="12" height="42" fill="#0f172a"/>
+        <rect x="84" y="132" width="28" height="14" fill="#0f172a"/>
+        <rect x="124" y="132" width="28" height="14" fill="#0f172a"/>
+        <rect x="84" y="156" width="14" height="28" fill="#0f172a"/>
+        <rect x="110" y="156" width="42" height="14" fill="#0f172a"/>
+        <rect x="110" y="176" width="14" height="10" fill="#0f172a"/>
+        <rect x="166" y="156" width="30" height="28" fill="#0f172a"/>
+        <text x="110" y="208" text-anchor="middle" font-family="Inter,sans-serif" font-size="12" font-weight="600" fill="#0f172a">${escapeHtml(label)}</text>
+        <text x="110" y="226" text-anchor="middle" font-family="Inter,sans-serif" font-size="10" fill="#64748b">${escapeHtml(upiId)}</text>
+      </svg>`;
+        return 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(svg);
+    }
+
+    function makeSampleReceiptSvg(amountRupees, title) {
+        const svg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 260 320" width="260" height="320">
+        <rect width="260" height="320" rx="18" fill="#0f172a"/>
+        <circle cx="130" cy="72" r="24" fill="#10b981"/>
+        <path d="M120 72 L127 79 L142 64" fill="none" stroke="#ffffff" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"/>
+        <text x="130" y="120" text-anchor="middle" font-family="Inter,sans-serif" font-size="13" fill="#94a3b8">Payment Successful</text>
+        <text x="130" y="164" text-anchor="middle" font-family="Inter,sans-serif" font-size="34" font-weight="700" fill="#ffffff">₹${escapeHtml(amountRupees)}</text>
+        <text x="130" y="196" text-anchor="middle" font-family="Inter,sans-serif" font-size="13" fill="#cbd5e1">${escapeHtml(title)}</text>
+        <rect x="32" y="224" width="196" height="58" rx="10" fill="#1e293b"/>
+        <text x="130" y="248" text-anchor="middle" font-family="Inter,sans-serif" font-size="11" fill="#94a3b8">Paid via UPI</text>
+        <text x="130" y="268" text-anchor="middle" font-family="Inter,sans-serif" font-size="11" fill="#e2e8f0">UTR: 434819204812</text>
+      </svg>`;
+        return 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(svg);
+    }
+
+    function formatINR(paise) {
+        const rupees = (paise || 0) / 100;
+        return '₹' + rupees.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+    }
+
+    function escapeHtml(str) {
+        return String(str || '')
+            .replace(/&/g, '&amp;')
+            .replace(/</g, '&lt;')
+            .replace(/>/g, '&gt;')
+            .replace(/"/g, '&quot;');
+    }
+
+    function uuid() {
+        return 'xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx'.replace(/[xy]/g, (c) => {
+            const r = Math.random() * 16 | 0;
+            return (c === 'x' ? r : (r & 0x3 | 0x8)).toString(16);
+        });
+    }
+
+    function generateCode() {
+        const chars = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+        let out = 'SPX-';
+        for (let i = 0; i < 4; i++) out += chars[Math.floor(Math.random() * chars.length)];
+        return out;
+    }
+
+    // --- Initial Demo State ---
+    const initialUsers = [
+        { id: 'u-aarav', name: 'Aarav', email: 'aarav@splitex.in', upiQrUrl: makeSampleQrSvg('Aarav Sharma', 'aarav@okhdfcbank') },
+        { id: 'u-priya', name: 'Priya', email: 'priya@splitex.in', upiQrUrl: makeSampleQrSvg('Priya Verma', 'priya@okicici') },
+        { id: 'u-rohan', name: 'Rohan', email: 'rohan@splitex.in', upiQrUrl: makeSampleQrSvg('Rohan Das', 'rohan@ybl') },
+        { id: 'u-meera', name: 'Meera', email: 'meera@splitex.in', upiQrUrl: makeSampleQrSvg('Meera Nair', 'meera@okaxis') }
+    ];
+
+    const initialTrips = [
+        {
+            id: 't-goa',
+            name: 'Goa Weekend',
+            inviteCode: 'SPX-4829',
+            status: 'ACTIVE',
+            createdById: 'u-aarav',
+            memberIds: ['u-aarav', 'u-priya', 'u-rohan', 'u-meera'],
+            expenses: [
+                {
+                    id: 'e-1',
+                    paidById: 'u-aarav',
+                    amountPaise: 240000,
+                    description: 'Beach shack dinner at Baga',
+                    screenshotUrl: makeSampleReceiptSvg('2,400', 'Beach shack dinner'),
+                    createdAt: new Date(Date.now() - 86400000 * 2).toISOString()
+                },
+                {
+                    id: 'e-2',
+                    paidById: 'u-priya',
+                    amountPaise: 160000,
+                    description: '2 Activa rentals for 2 days',
+                    screenshotUrl: makeSampleReceiptSvg('1,600', 'Scooter rentals'),
+                    createdAt: new Date(Date.now() - 86400000).toISOString()
+                },
+                {
+                    id: 'e-3',
+                    paidById: 'u-aarav',
+                    amountPaise: 120000,
+                    description: 'Airport cab to Calangute',
+                    screenshotUrl: makeSampleReceiptSvg('1,200', 'Airport cab'),
+                    createdAt: new Date(Date.now() - 43200000).toISOString()
+                },
+                {
+                    id: 'e-4',
+                    paidById: 'u-rohan',
+                    amountPaise: 80000,
+                    description: 'Petrol & cold coffee stop',
+                    screenshotUrl: makeSampleReceiptSvg('800', 'Petrol & snacks'),
+                    createdAt: new Date(Date.now() - 7200000).toISOString()
+                }
+            ],
+            settlements: []
+        }
+    ];
+
+    const state = {
+        liveApiMode: true,
+        users: initialUsers,
+        currentUserId: 'u-aarav',
+        trips: initialTrips,
+        activeTripId: 't-goa',
+        activeTab: 'expenses', // 'expenses' | 'members' | 'settle'
+        expandedQrSettlementId: null
+    };
+
+    // --- Settlement Math (Exact integer paise + greedy matching, mirrors SettlementService.java) ---
+    function computeBalances(trip) {
+        const members = trip.memberIds.map(id => state.users.find(u => u.id === id)).filter(Boolean);
+        const totalPaise = trip.expenses.reduce((sum, e) => sum + e.amountPaise, 0);
+        const n = members.length;
+        if (n === 0) return { totalPaise: 0, baseShare: 0, memberRows: [] };
+
+        const paidMap = {};
+        members.forEach(m => { paidMap[m.id] = 0; });
+        trip.expenses.forEach(e => {
+            paidMap[e.paidById] = (paidMap[e.paidById] || 0) + e.amountPaise;
+        });
+
+        const sortedMembers = [...members].sort((a, b) => a.id.localeCompare(b.id));
+        const baseShare = Math.floor(totalPaise / n);
+        const remainder = totalPaise % n;
+
+        const memberRows = sortedMembers.map((m, idx) => {
+            const share = baseShare + (idx < remainder ? 1 : 0);
+            const paid = paidMap[m.id] || 0;
+            const net = paid - share; // >0 gets paid, <0 owes
+            return { user: m, paid, share, net };
+        });
+
+        return { totalPaise, baseShare, memberRows };
+    }
+
+    function runGreedySettlement(trip) {
+        const { totalPaise, memberRows } = computeBalances(trip);
+        if (totalPaise === 0 || memberRows.length < 2) return [];
+
+        const payers = memberRows
+            .filter(r => r.net < 0)
+            .map(r => ({ user: r.user, amount: -r.net }))
+            .sort((a, b) => b.amount - a.amount);
+
+        const receivers = memberRows
+            .filter(r => r.net > 0)
+            .map(r => ({ user: r.user, amount: r.net }))
+            .sort((a, b) => b.amount - a.amount);
+
+        const settlements = [];
+        let p = 0, r = 0;
+        while (p < payers.length && r < receivers.length) {
+            const transfer = Math.min(payers[p].amount, receivers[r].amount);
+            settlements.push({
+                id: uuid(),
+                fromUserId: payers[p].user.id,
+                fromUserName: payers[p].user.name,
+                toUserId: receivers[r].user.id,
+                toUserName: receivers[r].user.name,
+                toUserUpiQrUrl: receivers[r].user.upiQrUrl,
+                amountPaise: transfer,
+                paid: false,
+                paidAt: null
+            });
+            payers[p].amount -= transfer;
+            receivers[r].amount -= transfer;
+            if (payers[p].amount === 0) p++;
+            if (receivers[r].amount === 0) r++;
+        }
+        return settlements;
+    }
+
+    // --- Backend API Adapter (used only when user enables Live Spring Boot API Mode on their server) ---
+    async function apiRequest(path, options = {}) {
+        const headers = Object.assign({ 'X-User-Id': state.currentUserId }, options.headers || {});
+        const res = await fetch(path, Object.assign({}, options, { headers }));
+        if (!res.ok) {
+            const errText = await res.text().catch(() => '');
+            throw new Error(errText || `Request failed (${res.status})`);
+        }
+        if (res.status === 204) return null;
+        return res.json();
+    }
+
+    // --- Toast & Modal Helpers ---
+    let toastTimer = null;
+    function showToast(msg) {
+        const el = document.getElementById('toast');
+        el.textContent = msg;
+        el.classList.remove('hidden');
+        clearTimeout(toastTimer);
+        toastTimer = setTimeout(() => el.classList.add('hidden'), 2600);
+    }
+
+    function openModal(html) {
+        const backdrop = document.getElementById('modalBackdrop');
+        const content = document.getElementById('modalContent');
+        content.innerHTML = html;
+        backdrop.classList.remove('hidden');
+        if (window.lucide) lucide.createIcons();
+    }
+
+    function closeModal() {
+        document.getElementById('modalBackdrop').classList.add('hidden');
+        document.getElementById('modalContent').innerHTML = '';
+    }
+
+    document.getElementById('modalBackdrop').addEventListener('click', (e) => {
+        if (e.target.id === 'modalBackdrop') closeModal();
+    });
+
+    function copyText(text) {
+        if (navigator.clipboard && navigator.clipboard.writeText) {
+            navigator.clipboard.writeText(text).then(() => showToast(`Copied ${text}`)).catch(() => fallbackCopy(text));
+        } else {
+            fallbackCopy(text);
+        }
+    }
+
+    function fallbackCopy(text) {
+        const ta = document.createElement('textarea');
+        ta.value = text;
+        ta.style.position = 'fixed';
+        ta.style.opacity = '0';
+        document.body.appendChild(ta);
+        ta.select();
+        try { document.execCommand('copy'); showToast(`Copied ${text}`); } catch (_) {}
+        document.body.removeChild(ta);
+    }
+
+    // --- Getters ---
+    function getCurrentUser() {
+        return state.users.find(u => u.id === state.currentUserId) || state.users[0];
+    }
+
+    function getActiveTrip() {
+        return state.trips.find(t => t.id === state.activeTripId) || null;
+    }
+
+    // --- Main Render ---
+    function render() {
+        const user = getCurrentUser();
+        const trip = getActiveTrip();
+
+        document.getElementById('currentUserInitial').textContent = (user.name || 'U')[0].toUpperCase();
+        document.getElementById('currentUserName').textContent = user.name;
+
+        const modeBtn = document.getElementById('modeToggleBtn');
+        if (state.liveApiMode) {
+            modeBtn.textContent = 'Spring API';
+            modeBtn.className = 'px-2.5 py-1 rounded-full text-xs font-medium border bg-emerald-50 text-emerald-800 border-emerald-200 transition-colors';
+        } else {
+            modeBtn.textContent = 'Demo Mode';
+            modeBtn.className = 'px-2.5 py-1 rounded-full text-xs font-medium border bg-amber-50 text-amber-800 border-amber-200 transition-colors';
+        }
+
+        const backBtn = document.getElementById('backToTripsBtn');
+        const fab = document.getElementById('fabAddExpense');
+        const subtitle = document.getElementById('headerSubtitle');
+        const main = document.getElementById('mainContent');
+
+        if (!trip) {
+            backBtn.classList.add('hidden');
+            fab.classList.add('hidden');
+            subtitle.textContent = 'UPI Trip Expense Splitter';
+            main.innerHTML = renderDashboard();
+            bindDashboardEvents();
+        } else {
+            backBtn.classList.remove('hidden');
+            subtitle.textContent = trip.status === 'ACTIVE' ? `Invite: ${trip.inviteCode}` : 'Trip Ended · Settled';
+            if (trip.status === 'ACTIVE') {
+                fab.classList.remove('hidden');
+            } else {
+                fab.classList.add('hidden');
+            }
+            main.innerHTML = renderTripView(trip);
+            bindTripEvents(trip);
+        }
+
+        if (window.lucide) lucide.createIcons();
+    }
+
+    // --- Dashboard View ---
+    function renderDashboard() {
+        const user = getCurrentUser();
+        const myTrips = state.trips.filter(t => t.memberIds.includes(user.id));
+
+        const qrBanner = !user.upiQrUrl ? `
+        <div class="rounded-2xl bg-amber-50 border border-amber-200 p-4 flex items-center justify-between gap-3">
+          <div>
+            <p class="text-sm font-semibold text-amber-950">Upload your UPI QR</p>
+            <p class="text-xs text-amber-800 mt-0.5">Friends need your QR to pay you back when a trip ends.</p>
+          </div>
+          <button id="bannerUploadQrBtn" type="button" class="shrink-0 bg-amber-600 hover:bg-amber-700 text-white text-xs font-semibold px-3 py-2 rounded-xl">Upload</button>
+        </div>
+      ` : '';
+
+        const tripCards = myTrips.length === 0 ? `
+        <div class="glass-card rounded-2xl p-8 text-center">
+          <p class="text-sm font-semibold text-slate-800">No trips yet</p>
+          <p class="text-xs text-slate-500 mt-1">Create a new trip or join one with an invite code.</p>
+        </div>
+      ` : myTrips.map(t => {
+            const total = t.expenses.reduce((s, e) => s + e.amountPaise, 0);
+            const perHead = t.memberIds.length ? Math.floor(total / t.memberIds.length) : 0;
+            const badge = t.status === 'ACTIVE'
+                ? '<span class="px-2 py-0.5 rounded-full text-[11px] font-semibold bg-emerald-50 text-emerald-700 border border-emerald-200">Active</span>'
+                : '<span class="px-2 py-0.5 rounded-full text-[11px] font-semibold bg-slate-100 text-slate-600 border border-slate-200">Ended</span>';
+            return `
+          <button type="button" data-open-trip="${t.id}" class="w-full text-left glass-card rounded-2xl p-4 hover:border-teal-400 transition flex items-center justify-between gap-3">
+            <div class="min-w-0">
+              <div class="flex items-center gap-2">
+                <h3 class="text-sm font-bold text-slate-900 truncate">${escapeHtml(t.name)}</h3>
+                ${badge}
+              </div>
+              <p class="text-xs text-slate-500 mt-1">${t.memberIds.length} members · ${t.expenses.length} expenses · <span class="font-mono text-slate-700">${escapeHtml(t.inviteCode)}</span></p>
+            </div>
+            <div class="text-right shrink-0">
+              <p class="text-sm font-bold text-slate-900">${formatINR(total)}</p>
+              <p class="text-[11px] text-slate-500">${formatINR(perHead)}/head</p>
+            </div>
+          </button>
+        `;
+        }).join('');
+
+        return `
+        ${qrBanner}
+        <div class="grid grid-cols-2 gap-3">
+          <button id="openCreateTripBtn" type="button" class="bg-teal-700 hover:bg-teal-800 text-white rounded-2xl p-4 text-left transition shadow-sm">
+            <i data-lucide="plus-circle" class="w-5 h-5 mb-2"></i>
+            <p class="text-sm font-semibold">Create Trip</p>
+            <p class="text-[11px] text-teal-100 mt-0.5">Start a new group split</p>
+          </button>
+          <button id="openJoinTripBtn" type="button" class="glass-card hover:border-teal-400 rounded-2xl p-4 text-left transition">
+            <i data-lucide="ticket" class="w-5 h-5 mb-2 text-teal-700"></i>
+            <p class="text-sm font-semibold text-slate-900">Join Trip</p>
+            <p class="text-[11px] text-slate-500 mt-0.5">Enter an invite code</p>
+          </button>
+        </div>
+
+        <section class="space-y-2.5">
+          <div class="flex items-center justify-between px-1">
+            <h2 class="text-xs font-semibold uppercase tracking-wider text-slate-500">Your Trips</h2>
+            <span class="text-xs text-slate-400">${myTrips.length} total</span>
+          </div>
+          ${tripCards}
+        </section>
+      `;
+    }
+
+    function bindDashboardEvents() {
+        const bannerBtn = document.getElementById('bannerUploadQrBtn');
+        if (bannerBtn) bannerBtn.addEventListener('click', openProfileModal);
+
+        document.getElementById('openCreateTripBtn').addEventListener('click', openCreateTripModal);
+        document.getElementById('openJoinTripBtn').addEventListener('click', openJoinTripModal);
+        document.querySelectorAll('[data-open-trip]').forEach(btn => {
+            btn.addEventListener('click', () => {
+                state.activeTripId = btn.dataset.openTrip;
+                state.activeTab = 'expenses';
+                render();
+            });
+        });
+    }
+
+    // --- Trip Detail View ---
+    function renderTripView(trip) {
+        const user = getCurrentUser();
+        const { totalPaise, baseShare, memberRows } = computeBalances(trip);
+        const isCreator = trip.createdById === user.id;
+
+        const summaryCard = `
+        <div class="rounded-2xl bg-gradient-to-br from-teal-800 to-teal-950 text-white p-4 shadow-sm space-y-3">
+          <div class="flex items-start justify-between gap-2">
+            <div>
+              <span class="inline-block text-[10px] font-semibold uppercase tracking-wider px-2 py-0.5 rounded-full ${trip.status === 'ACTIVE' ? 'bg-emerald-500/20 text-emerald-200' : 'bg-white/15 text-slate-200'}">
+                ${trip.status === 'ACTIVE' ? 'Active Trip' : 'Trip Ended'}
+              </span>
+              <h2 class="text-lg font-bold mt-1 leading-tight">${escapeHtml(trip.name)}</h2>
+            </div>
+            <button id="copyInviteBtn" type="button" class="flex items-center gap-1.5 bg-white/10 hover:bg-white/20 px-2.5 py-1.5 rounded-xl text-xs font-mono transition">
+              <span>${escapeHtml(trip.inviteCode)}</span>
+              <i data-lucide="copy" class="w-3.5 h-3.5"></i>
+            </button>
+          </div>
+
+          <div class="grid grid-cols-2 gap-3 pt-1">
+            <div class="bg-white/10 rounded-xl p-2.5">
+              <p class="text-[11px] text-teal-200">Total Spent</p>
+              <p class="text-base font-bold mt-0.5">${formatINR(totalPaise)}</p>
+            </div>
+            <div class="bg-white/10 rounded-xl p-2.5">
+              <p class="text-[11px] text-teal-200">Per Head (${memberRows.length})</p>
+              <p class="text-base font-bold mt-0.5">${formatINR(baseShare)}</p>
+            </div>
+          </div>
+
+          ${trip.status === 'ACTIVE' && isCreator ? `
+            <button id="endTripBtn" type="button" class="w-full py-2.5 rounded-xl bg-white text-teal-900 hover:bg-teal-50 font-semibold text-xs flex items-center justify-center gap-1.5 transition">
+              <i data-lucide="check-circle-2" class="w-4 h-4"></i>
+              <span>End Trip & Calculate Settlements</span>
+            </button>
+          ` : trip.status === 'ACTIVE' ? `
+            <p class="text-[11px] text-teal-200/90 text-center">Only the trip creator can end this trip and lock settlements.</p>
+          ` : ''}
+        </div>
+      `;
+
+        const tabs = `
+        <div class="grid grid-cols-3 gap-1.5 bg-slate-200/70 p-1 rounded-xl">
+          <button type="button" data-tab="expenses" class="py-2 rounded-lg text-xs font-semibold transition ${state.activeTab === 'expenses' ? 'tab-active shadow-sm' : 'text-slate-600 hover:text-slate-900'}">
+            Expenses (${trip.expenses.length})
+          </button>
+          <button type="button" data-tab="members" class="py-2 rounded-lg text-xs font-semibold transition ${state.activeTab === 'members' ? 'tab-active shadow-sm' : 'text-slate-600 hover:text-slate-900'}">
+            Members (${memberRows.length})
+          </button>
+          <button type="button" data-tab="settle" class="py-2 rounded-lg text-xs font-semibold transition ${state.activeTab === 'settle' ? 'tab-active shadow-sm' : 'text-slate-600 hover:text-slate-900'}">
+            Settle ${trip.settlements.length ? `(${trip.settlements.length})` : ''}
+          </button>
+        </div>
+      `;
+
+        let tabBody = '';
+        if (state.activeTab === 'expenses') tabBody = renderExpensesTab(trip, user, isCreator);
+        else if (state.activeTab === 'members') tabBody = renderMembersTab(trip, memberRows, user);
+        else tabBody = renderSettleTab(trip, memberRows, user);
+
+        return `${summaryCard}${tabs}<div class="space-y-3 fade-in">${tabBody}</div>`;
+    }
+
+    function renderExpensesTab(trip, user, isCreator) {
+        if (trip.expenses.length === 0) {
+            return `
+          <div class="glass-card rounded-2xl p-8 text-center">
+            <i data-lucide="receipt" class="w-8 h-8 mx-auto text-slate-300 mb-2"></i>
+            <p class="text-sm font-semibold text-slate-800">No expenses logged yet</p>
+            <p class="text-xs text-slate-500 mt-1">Tap "Add Expense" to upload a UPI payment screenshot.</p>
+          </div>
+        `;
+        }
+
+        return trip.expenses.map(exp => {
+            const payer = state.users.find(u => u.id === exp.paidById);
+            const payerName = payer ? payer.name : 'Member';
+            const canDelete = trip.status === 'ACTIVE' && (exp.paidById === user.id || isCreator);
+            const dateLabel = new Date(exp.createdAt).toLocaleDateString('en-IN', { day: 'numeric', month: 'short' });
+
+            return `
+          <div class="glass-card rounded-2xl p-3.5 flex items-center gap-3">
+            <button type="button" data-view-receipt="${exp.id}" class="w-12 h-14 rounded-xl overflow-hidden bg-slate-100 border border-slate-200 shrink-0 hover:opacity-90 transition" title="View payment screenshot">
+              <img src="${exp.screenshotUrl}" alt="Receipt" class="w-full h-full object-cover" />
+            </button>
+            <div class="flex-1 min-w-0">
+              <p class="text-sm font-semibold text-slate-900 truncate">${escapeHtml(exp.description)}</p>
+              <p class="text-xs text-slate-500 mt-0.5">Paid by <span class="font-medium text-slate-700">${escapeHtml(payerName)}</span> · ${dateLabel}</p>
+            </div>
+            <div class="text-right shrink-0 flex flex-col items-end gap-1">
+              <p class="text-sm font-bold text-slate-900">${formatINR(exp.amountPaise)}</p>
+              ${canDelete ? `
+                <button type="button" data-delete-expense="${exp.id}" class="text-[11px] text-rose-600 hover:text-rose-700 font-medium">Delete</button>
+              ` : ''}
+            </div>
+          </div>
+        `;
+        }).join('');
+    }
+
+    function renderMembersTab(trip, memberRows, currentUser) {
+        return memberRows.map(row => {
+            const isCreator = row.user.id === trip.createdById;
+            const isMe = row.user.id === currentUser.id;
+            const netBadge = row.net > 0
+                ? `<span class="text-xs font-semibold text-emerald-700">+${formatINR(row.net)}</span>`
+                : row.net < 0
+                    ? `<span class="text-xs font-semibold text-rose-600">-${formatINR(-row.net)}</span>`
+                    : `<span class="text-xs font-medium text-slate-500">Settled</span>`;
+
+            return `
+          <div class="glass-card rounded-2xl p-3.5 flex items-center justify-between gap-3">
+            <div class="flex items-center gap-3 min-w-0">
+              <div class="w-10 h-10 rounded-full bg-teal-50 text-teal-800 font-bold text-sm flex items-center justify-center shrink-0">
+                ${escapeHtml(row.user.name[0].toUpperCase())}
+              </div>
+              <div class="min-w-0">
+                <div class="flex items-center gap-1.5">
+                  <p class="text-sm font-semibold text-slate-900 truncate">${escapeHtml(row.user.name)}${isMe ? ' (You)' : ''}</p>
+                  ${isCreator ? '<span class="text-[10px] font-semibold px-1.5 py-0.5 rounded bg-teal-50 text-teal-700">Creator</span>' : ''}
+                </div>
+                <p class="text-xs text-slate-500 mt-0.5">Paid ${formatINR(row.paid)} · ${row.user.upiQrUrl ? 'UPI QR ready' : 'No QR uploaded'}</p>
+              </div>
+            </div>
+            <div class="text-right shrink-0">
+              ${netBadge}
+              <p class="text-[10px] text-slate-400">net</p>
+            </div>
+          </div>
+        `;
+        }).join('');
+    }
+
+    function renderSettleTab(trip, memberRows, currentUser) {
+        if (trip.status === 'ACTIVE') {
+            const preview = runGreedySettlement(trip);
+            return `
+          <div class="rounded-2xl bg-slate-100 border border-slate-200 p-3.5 text-xs text-slate-600">
+            <span class="font-semibold text-slate-800">Live preview:</span> Final transfers and UPI QR codes lock once the trip creator clicks <span class="font-semibold">End Trip</span>.
+          </div>
+          ${preview.length === 0 ? `
+            <div class="glass-card rounded-2xl p-6 text-center text-xs text-slate-500">Everyone is currently even.</div>
+          ` : preview.map(s => `
+            <div class="glass-card rounded-2xl p-3.5 flex items-center justify-between gap-3">
+              <div class="text-sm text-slate-800">
+                <span class="font-semibold">${escapeHtml(s.fromUserName)}</span>
+                <span class="text-slate-400 mx-1">→</span>
+                <span class="font-semibold">${escapeHtml(s.toUserName)}</span>
+              </div>
+              <span class="text-sm font-bold text-teal-800">${formatINR(s.amountPaise)}</span>
+            </div>
+          `).join('')}
+        `;
+        }
+
+        if (trip.settlements.length === 0) {
+            return `<div class="glass-card rounded-2xl p-8 text-center text-sm text-slate-600">All balances are zero — nothing to settle!</div>`;
+        }
+
+        return trip.settlements.map(s => {
+            const isExpanded = state.expandedQrSettlementId === s.id;
+            const canMarkPaid = s.fromUserId === currentUser.id || s.toUserId === currentUser.id;
+            const receiver = state.users.find(u => u.id === s.toUserId);
+            const qrUrl = s.toUserUpiQrUrl || (receiver && receiver.upiQrUrl) || '';
+
+            return `
+          <div class="glass-card rounded-2xl p-4 space-y-3 ${s.paid ? 'opacity-75' : ''}">
+            <div class="flex items-center justify-between gap-2">
+              <div>
+                <p class="text-sm text-slate-900">
+                  <span class="font-bold">${escapeHtml(s.fromUserName)}</span>
+                  <span class="text-slate-400 mx-1">pays</span>
+                  <span class="font-bold">${escapeHtml(s.toUserName)}</span>
+                </p>
+                <p class="text-xs text-slate-500 mt-0.5">${s.paid ? 'Marked as paid' : 'Pending UPI transfer'}</p>
+              </div>
+              <div class="text-right">
+                <p class="text-base font-bold text-teal-800">${formatINR(s.amountPaise)}</p>
+                ${s.paid ? '<span class="inline-block text-[10px] font-semibold px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-800">Paid</span>' : ''}
+              </div>
+            </div>
+
+            <div class="flex items-center gap-2 pt-1">
+              <button type="button" data-toggle-qr="${s.id}" class="flex-1 py-2 px-3 rounded-xl border border-slate-200 hover:bg-slate-50 text-xs font-semibold text-slate-700 flex items-center justify-center gap-1.5">
+                <i data-lucide="qr-code" class="w-4 h-4 text-teal-700"></i>
+                <span>${isExpanded ? 'Hide UPI QR' : `Show ${escapeHtml(s.toUserName)}'s QR`}</span>
+              </button>
+              ${!s.paid && canMarkPaid ? `
+                <button type="button" data-mark-paid="${s.id}" class="flex-1 py-2 px-3 rounded-xl bg-teal-700 hover:bg-teal-800 text-white text-xs font-semibold flex items-center justify-center gap-1.5">
+                  <i data-lucide="check" class="w-4 h-4"></i>
+                  <span>Mark Paid</span>
+                </button>
+              ` : ''}
+            </div>
+
+            ${isExpanded ? `
+              <div class="pt-2 border-t border-slate-100 flex flex-col items-center text-center fade-in">
+                ${qrUrl
+                ? `<img src="${qrUrl}" alt="${escapeHtml(s.toUserName)} UPI QR" class="w-52 max-w-full h-auto rounded-xl border border-slate-200 p-1 bg-white" />`
+                : `<p class="text-xs text-amber-700 py-4">${escapeHtml(s.toUserName)} hasn't uploaded a UPI QR yet.</p>`
+            }
+                <p class="text-[11px] text-slate-500 mt-2">Scan in GPay, PhonePe, or Paytm and pay <span class="font-semibold text-slate-800">${formatINR(s.amountPaise)}</span></p>
+              </div>
+            ` : ''}
+          </div>
+        `;
+        }).join('');
+    }
+
+    function bindTripEvents(trip) {
+        const copyBtn = document.getElementById('copyInviteBtn');
+        if (copyBtn) copyBtn.addEventListener('click', () => copyText(trip.inviteCode));
+
+        const endBtn = document.getElementById('endTripBtn');
+        if (endBtn) endBtn.addEventListener('click', () => openEndTripConfirmModal(trip));
+
+        document.querySelectorAll('[data-tab]').forEach(btn => {
+            btn.addEventListener('click', () => {
+                state.activeTab = btn.dataset.tab;
+                render();
+            });
+        });
+
+        document.querySelectorAll('[data-view-receipt]').forEach(btn => {
+            btn.addEventListener('click', () => {
+                const exp = trip.expenses.find(e => e.id === btn.dataset.viewReceipt);
+                if (!exp) return;
+                openModal(`
+            <div class="flex items-center justify-between mb-3">
+              <h3 class="text-sm font-bold text-slate-900">${escapeHtml(exp.description)}</h3>
+              <button type="button" id="closeModalBtn" class="p-1 text-slate-400 hover:text-slate-700"><i data-lucide="x" class="w-5 h-5"></i></button>
+            </div>
+            <img src="${exp.screenshotUrl}" alt="Payment screenshot" class="w-full max-h-[65vh] object-contain rounded-xl bg-slate-100" />
+            <p class="text-center text-sm font-bold text-teal-800 mt-3">${formatINR(exp.amountPaise)}</p>
+          `);
+                document.getElementById('closeModalBtn').addEventListener('click', closeModal);
+            });
+        });
+
+        document.querySelectorAll('[data-delete-expense]').forEach(btn => {
+            btn.addEventListener('click', async () => {
+                const expId = btn.dataset.deleteExpense;
+                try {
+                    if (state.liveApiMode) {
+                        await apiRequest(`/api/trips/${trip.id}/expenses/${expId}`, { method: 'DELETE' });
+                    }
+                    trip.expenses = trip.expenses.filter(e => e.id !== expId);
+                    showToast('Expense deleted');
+                    render();
+                } catch (err) {
+                    showToast(err.message);
+                }
+            });
+        });
+
+        document.querySelectorAll('[data-toggle-qr]').forEach(btn => {
+            btn.addEventListener('click', () => {
+                const id = btn.dataset.toggleQr;
+                state.expandedQrSettlementId = state.expandedQrSettlementId === id ? null : id;
+                render();
+            });
+        });
+
+        document.querySelectorAll('[data-mark-paid]').forEach(btn => {
+            btn.addEventListener('click', async () => {
+                const sId = btn.dataset.markPaid;
+                const s = trip.settlements.find(x => x.id === sId);
+                if (!s) return;
+                try {
+                    if (state.liveApiMode) {
+                        await apiRequest(`/api/settlements/${sId}/paid`, { method: 'PATCH' });
+                    }
+                    s.paid = true;
+                    s.paidAt = new Date().toISOString();
+                    showToast('Transfer marked as paid');
+                    render();
+                } catch (err) {
+                    showToast(err.message);
+                }
+            });
+        });
+    }
+
+    // --- Modals ---
+    function openProfileModal() {
+        const user = getCurrentUser();
+        openModal(`
+        <div class="flex items-center justify-between mb-4">
+          <h3 class="text-base font-bold text-slate-900">Member Profile & UPI QR</h3>
+          <button type="button" id="closeModalBtn" class="p-1 text-slate-400 hover:text-slate-700"><i data-lucide="x" class="w-5 h-5"></i></button>
+        </div>
+
+        <div class="space-y-4">
+          <div>
+            <label class="block text-xs font-semibold text-slate-600 mb-1.5">Active Member (switch to test roles)</label>
+            <div class="grid grid-cols-2 gap-2">
+              ${state.users.map(u => `
+                <button type="button" data-switch-user="${u.id}" class="px-3 py-2 rounded-xl border text-xs font-semibold text-left flex items-center gap-2 ${u.id === user.id ? 'border-teal-600 bg-teal-50 text-teal-900' : 'border-slate-200 text-slate-700 hover:bg-slate-50'}">
+                  <span class="w-6 h-6 rounded-full bg-teal-700 text-white flex items-center justify-center text-[11px] shrink-0">${escapeHtml(u.name[0])}</span>
+                  <span class="truncate">${escapeHtml(u.name)}</span>
+                </button>
+              `).join('')}
+            </div>
+          </div>
+
+          <div class="border-t border-slate-100 pt-4">
+            <p class="text-xs font-semibold text-slate-600 mb-2">${escapeHtml(user.name)}'s UPI QR Code</p>
+            <div class="flex flex-col items-center gap-3 p-3 rounded-xl bg-slate-50 border border-slate-200">
+              ${user.upiQrUrl
+            ? `<img id="profileQrPreview" src="${user.upiQrUrl}" alt="UPI QR" class="w-40 max-w-full h-auto rounded-lg bg-white border border-slate-200 p-1" />`
+            : `<p class="text-xs text-slate-500 py-4">No UPI QR uploaded yet</p>`
+        }
+              <label class="cursor-pointer inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-teal-700 hover:bg-teal-800 text-white text-xs font-semibold">
+                <i data-lucide="upload" class="w-3.5 h-3.5"></i>
+                <span>Upload / Replace UPI QR</span>
+                <input id="qrFileInput" type="file" accept="image/*" class="hidden" />
+              </label>
+            </div>
+          </div>
+
+          <form id="addUserForm" class="border-t border-slate-100 pt-4 space-y-2">
+            <p class="text-xs font-semibold text-slate-600">Add a New Member</p>
+            <div class="flex gap-2">
+              <input id="newUserName" type="text" required placeholder="Name (e.g. Kabir)" class="flex-1 px-3 py-2 rounded-xl border border-slate-200 text-xs focus:outline-none focus:border-teal-600" />
+              <button type="submit" class="px-3.5 py-2 rounded-xl bg-slate-900 hover:bg-slate-800 text-white text-xs font-semibold">Add</button>
+            </div>
+          </form>
+        </div>
+      `);
+
+        document.getElementById('closeModalBtn').addEventListener('click', closeModal);
+        document.querySelectorAll('[data-switch-user]').forEach(btn => {
+            btn.addEventListener('click', () => {
+                state.currentUserId = btn.dataset.switchUser;
+                closeModal();
+                render();
+                showToast(`Switched to ${getCurrentUser().name}`);
+            });
+        });
+
+        document.getElementById('qrFileInput').addEventListener('change', async (e) => {
+            const file = e.target.files[0];
+            if (!file) return;
+            try {
+                if (state.liveApiMode) {
+                    const fd = new FormData();
+                    fd.append('file', file);
+                    const updated = await apiRequest('/api/users/me/qr', { method: 'PUT', body: fd });
+                    user.upiQrUrl = updated.upiQrUrl;
+                    showToast('UPI QR uploaded to Spring Boot');
+                    openProfileModal();
+                    render();
+                } else {
+                    const reader = new FileReader();
+                    reader.onload = () => {
+                        user.upiQrUrl = reader.result;
+                        showToast('UPI QR updated');
+                        openProfileModal();
+                        render();
+                    };
+                    reader.readAsDataURL(file);
+                }
+            } catch (err) {
+                showToast(err.message);
+            }
+        });
+
+        document.getElementById('addUserForm').addEventListener('submit', async (e) => {
+            e.preventDefault();
+            const name = document.getElementById('newUserName').value.trim();
+            if (!name) return;
+            const email = `${name.toLowerCase().replace(/[^a-z0-9]/g, '')}@splitex.in`;
+            try {
+                let newUser;
+                if (state.liveApiMode) {
+                    newUser = await apiRequest('/api/users', {
+                        method: 'POST',
+                        headers: { 'Content-Type': 'application/json' },
+                        body: JSON.stringify({ name, email })
+                    });
+                } else {
+                    newUser = { id: uuid(), name, email, upiQrUrl: makeSampleQrSvg(name, `${name.toLowerCase()}@upi`) };
+                }
+                state.users.push(newUser);
+                state.currentUserId = newUser.id;
+                closeModal();
+                render();
+                showToast(`Created & switched to ${name}`);
+            } catch (err) {
+                showToast(err.message);
+            }
+        });
+    }
+
+    function openCreateTripModal() {
+        openModal(`
+        <div class="flex items-center justify-between mb-4">
+          <h3 class="text-base font-bold text-slate-900">Create a New Trip</h3>
+          <button type="button" id="closeModalBtn" class="p-1 text-slate-400 hover:text-slate-700"><i data-lucide="x" class="w-5 h-5"></i></button>
+        </div>
+        <form id="createTripForm" class="space-y-4">
+          <div>
+            <label class="block text-xs font-semibold text-slate-600 mb-1.5">Trip Name</label>
+            <input id="tripNameInput" type="text" required placeholder="e.g. Darjeeling Road Trip" class="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 text-sm focus:outline-none focus:border-teal-600" />
+          </div>
+          <button type="submit" class="w-full py-2.5 rounded-xl bg-teal-700 hover:bg-teal-800 text-white text-sm font-semibold">Create Trip</button>
+        </form>
+      `);
+        document.getElementById('closeModalBtn').addEventListener('click', closeModal);
+        document.getElementById('createTripForm').addEventListener('submit', async (e) => {
+            e.preventDefault();
+            const name = document.getElementById('tripNameInput').value.trim();
+            if (!name) return;
+            try {
+                if (state.liveApiMode) {
+                    const res = await apiRequest('/api/trips', {
+                        method: 'POST',
+                        headers: { 'Content-Type': 'application/json' },
+                        body: JSON.stringify({ name })
+                    });
+                    state.trips.unshift({
+                        id: res.id,
+                        name: res.name,
+                        inviteCode: res.inviteCode,
+                        status: res.status,
+                        createdById: res.createdById,
+                        memberIds: res.members.map(m => m.id),
+                        expenses: res.expenses,
+                        settlements: res.settlements
+                    });
+                    state.activeTripId = res.id;
+                } else {
+                    const newTrip = {
+                        id: uuid(),
+                        name,
+                        inviteCode: generateCode(),
+                        status: 'ACTIVE',
+                        createdById: state.currentUserId,
+                        memberIds: [state.currentUserId],
+                        expenses: [],
+                        settlements: []
+                    };
+                    state.trips.unshift(newTrip);
+                    state.activeTripId = newTrip.id;
+                }
+                state.activeTab = 'expenses';
+                closeModal();
+                render();
+                showToast('Trip created');
+            } catch (err) {
+                showToast(err.message);
+            }
+        });
+    }
+
+    function openJoinTripModal() {
+        openModal(`
+        <div class="flex items-center justify-between mb-4">
+          <h3 class="text-base font-bold text-slate-900">Join a Trip</h3>
+          <button type="button" id="closeModalBtn" class="p-1 text-slate-400 hover:text-slate-700"><i data-lucide="x" class="w-5 h-5"></i></button>
+        </div>
+        <form id="joinTripForm" class="space-y-4">
+          <div>
+            <label class="block text-xs font-semibold text-slate-600 mb-1.5">Invite Code</label>
+            <input id="inviteCodeInput" type="text" required placeholder="e.g. SPX-4829" class="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 text-sm font-mono uppercase focus:outline-none focus:border-teal-600" />
+          </div>
+          <button type="submit" class="w-full py-2.5 rounded-xl bg-teal-700 hover:bg-teal-800 text-white text-sm font-semibold">Join Trip</button>
+        </form>
+      `);
+        document.getElementById('closeModalBtn').addEventListener('click', closeModal);
+        document.getElementById('joinTripForm').addEventListener('submit', async (e) => {
+            e.preventDefault();
+            const code = document.getElementById('inviteCodeInput').value.trim().toUpperCase();
+            try {
+                if (state.liveApiMode) {
+                    const res = await apiRequest('/api/trips/join', {
+                        method: 'POST',
+                        headers: { 'Content-Type': 'application/json' },
+                        body: JSON.stringify({ inviteCode: code })
+                    });
+                    const existing = state.trips.find(t => t.id === res.id);
+                    if (!existing) {
+                        state.trips.unshift({
+                            id: res.id,
+                            name: res.name,
+                            inviteCode: res.inviteCode,
+                            status: res.status,
+                            createdById: res.createdById,
+                            memberIds: res.members.map(m => m.id),
+                            expenses: res.expenses,
+                            settlements: res.settlements
+                        });
+                    }
+                    state.activeTripId = res.id;
+                } else {
+                    const trip = state.trips.find(t => t.inviteCode === code);
+                    if (!trip) throw new Error('No trip found with that invite code');
+                    if (trip.status !== 'ACTIVE') throw new Error('This trip has already ended');
+                    if (!trip.memberIds.includes(state.currentUserId)) trip.memberIds.push(state.currentUserId);
+                    state.activeTripId = trip.id;
+                }
+                state.activeTab = 'expenses';
+                closeModal();
+                render();
+                showToast('Joined trip!');
+            } catch (err) {
+                showToast(err.message);
+            }
+        });
+    }
+
+    function openAddExpenseModal() {
+        const trip = getActiveTrip();
+        if (!trip) return;
+
+        let uploadedScreenshotUrl = '';
+
+        openModal(`
+        <div class="flex items-center justify-between mb-4">
+          <h3 class="text-base font-bold text-slate-900">Log UPI Expense</h3>
+          <button type="button" id="closeModalBtn" class="p-1 text-slate-400 hover:text-slate-700"><i data-lucide="x" class="w-5 h-5"></i></button>
+        </div>
+
+        <form id="addExpenseForm" class="space-y-4">
+          <div>
+            <label class="block text-xs font-semibold text-slate-600 mb-1.5">1. Payment Screenshot</label>
+            <label id="screenshotDropzone" class="cursor-pointer flex flex-col items-center justify-center gap-2 p-4 rounded-2xl border-2 border-dashed border-slate-300 hover:border-teal-500 bg-slate-50 transition text-center">
+              <div id="screenshotPreviewWrap" class="hidden w-full flex flex-col items-center gap-2">
+                <img id="screenshotPreviewImg" src="" alt="Screenshot preview" class="max-h-36 rounded-xl border border-slate-200" />
+                <span class="text-[11px] text-teal-700 font-medium">Tap to replace screenshot</span>
+              </div>
+              <div id="screenshotPlaceholder" class="flex flex-col items-center gap-1 py-2">
+                <i data-lucide="image-plus" class="w-6 h-6 text-teal-700"></i>
+                <span class="text-xs font-semibold text-slate-700">Upload GPay / PhonePe / Paytm screenshot</span>
+                <span class="text-[11px] text-slate-400">Amount will be auto-extracted</span>
+              </div>
+              <input id="screenshotFileInput" type="file" accept="image/*" class="hidden" />
+            </label>
+            <p id="extractStatus" class="hidden text-xs font-medium mt-1.5"></p>
+          </div>
+
+          <div>
+            <label class="block text-xs font-semibold text-slate-600 mb-1.5">2. Extracted Amount (₹)</label>
+            <input id="expenseAmountInput" type="number" step="0.01" min="0.01" required placeholder="0.00" class="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 text-base font-bold text-slate-900 focus:outline-none focus:border-teal-600" />
+          </div>
+
+          <div>
+            <label class="block text-xs font-semibold text-slate-600 mb-1.5">3. What did you pay for?</label>
+            <input id="expenseDescInput" type="text" required placeholder="e.g. Dinner at Fisherman's Wharf" class="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 text-sm focus:outline-none focus:border-teal-600" />
+          </div>
+
+          <button id="saveExpenseBtn" type="submit" class="w-full py-2.5 rounded-xl bg-teal-700 hover:bg-teal-800 text-white text-sm font-semibold">Save Expense</button>
+        </form>
+      `);
+
+        document.getElementById('closeModalBtn').addEventListener('click', closeModal);
+
+        document.getElementById('screenshotFileInput').addEventListener('change', async (e) => {
+            const file = e.target.files[0];
+            if (!file) return;
+
+            const statusEl = document.getElementById('extractStatus');
+            const amountInput = document.getElementById('expenseAmountInput');
+            const previewWrap = document.getElementById('screenshotPreviewWrap');
+            const previewImg = document.getElementById('screenshotPreviewImg');
+            const placeholder = document.getElementById('screenshotPlaceholder');
+
+            statusEl.className = 'text-xs font-medium mt-1.5 text-teal-700';
+            statusEl.textContent = state.liveApiMode ? 'Extracting amount via Gemini Vision...' : 'Extracting amount from screenshot...';
+            statusEl.classList.remove('hidden');
+
+            try {
+                if (state.liveApiMode) {
+                    const fd = new FormData();
+                    fd.append('file', file);
+                    const data = await apiRequest('/api/expenses/extract', { method: 'POST', body: fd });
+                    uploadedScreenshotUrl = data.screenshotUrl;
+                    amountInput.value = (data.amountPaise / 100).toFixed(2);
+                    previewImg.src = data.screenshotUrl;
+                    previewWrap.classList.remove('hidden');
+                    placeholder.classList.add('hidden');
+                    statusEl.textContent = `Extracted ₹${(data.amountPaise / 100).toFixed(2)} — edit if needed.`;
+                } else {
+                    const reader = new FileReader();
+                    reader.onload = () => {
+                        uploadedScreenshotUrl = reader.result;
+                        previewImg.src = uploadedScreenshotUrl;
+                        previewWrap.classList.remove('hidden');
+                        placeholder.classList.add('hidden');
+
+                        // Demo extraction: pull first number from filename if present, else realistic amount
+                        const match = file.name.match(/(\d+(?:\.\d{1,2})?)/);
+                        const extracted = match ? parseFloat(match[1]) : 450;
+                        setTimeout(() => {
+                            amountInput.value = (extracted > 0 ? extracted : 450).toFixed(2);
+                            statusEl.textContent = `Extracted ₹${amountInput.value} (Demo) — edit if needed.`;
+                        }, 350);
+                    };
+                    reader.readAsDataURL(file);
+                }
+            } catch (err) {
+                statusEl.className = 'text-xs font-medium mt-1.5 text-rose-600';
+                statusEl.textContent = 'Could not read amount automatically — please enter it below.';
+            }
+        });
+
+        document.getElementById('addExpenseForm').addEventListener('submit', async (e) => {
+            e.preventDefault();
+            const rupees = parseFloat(document.getElementById('expenseAmountInput').value);
+            const description = document.getElementById('expenseDescInput').value.trim();
+            if (!rupees || rupees <= 0 || !description) return;
+
+            const amountPaise = Math.round(rupees * 100);
+            const screenshotUrl = uploadedScreenshotUrl || makeSampleReceiptSvg(rupees.toFixed(0), description);
+
+            try {
+                if (state.liveApiMode) {
+                    const saved = await apiRequest(`/api/trips/${trip.id}/expenses`, {
+                        method: 'POST',
+                        headers: { 'Content-Type': 'application/json' },
+                        body: JSON.stringify({ amountPaise, description, screenshotUrl })
+                    });
+                    trip.expenses.unshift(saved);
+                } else {
+                    trip.expenses.unshift({
+                        id: uuid(),
+                        paidById: state.currentUserId,
+                        amountPaise,
+                        description,
+                        screenshotUrl,
+                        createdAt: new Date().toISOString()
+                    });
+                }
+                closeModal();
+                render();
+                showToast('Expense added');
+            } catch (err) {
+                showToast(err.message);
+            }
+        });
+    }
+
+    function openEndTripConfirmModal(trip) {
+        openModal(`
+        <div class="space-y-4">
+          <div class="flex items-center justify-between">
+            <h3 class="text-base font-bold text-slate-900">End "${escapeHtml(trip.name)}"?</h3>
+            <button type="button" id="closeModalBtn" class="p-1 text-slate-400 hover:text-slate-700"><i data-lucide="x" class="w-5 h-5"></i></button>
+          </div>
+          <p class="text-xs text-slate-600 leading-relaxed">
+            Ending the trip locks new expenses and generates the final UPI settlement transfers for all ${trip.memberIds.length} members.
+          </p>
+          <div class="flex gap-2">
+            <button type="button" id="cancelEndBtn" class="flex-1 py-2.5 rounded-xl border border-slate-200 text-xs font-semibold text-slate-700 hover:bg-slate-50">Cancel</button>
+            <button type="button" id="confirmEndBtn" class="flex-1 py-2.5 rounded-xl bg-teal-700 hover:bg-teal-800 text-white text-xs font-semibold">End & Settle</button>
+          </div>
+        </div>
+      `);
+        document.getElementById('closeModalBtn').addEventListener('click', closeModal);
+        document.getElementById('cancelEndBtn').addEventListener('click', closeModal);
+        document.getElementById('confirmEndBtn').addEventListener('click', async () => {
+            try {
+                if (state.liveApiMode) {
+                    trip.settlements = await apiRequest(`/api/trips/${trip.id}/end`, { method: 'POST' });
+                } else {
+                    trip.settlements = runGreedySettlement(trip);
+                }
+                trip.status = 'ENDED';
+                state.activeTab = 'settle';
+                closeModal();
+                render();
+                showToast('Trip ended — settlements ready!');
+            } catch (err) {
+                showToast(err.message);
+            }
+        });
+    }
+
+    // --- Global Header Listeners ---
+    document.getElementById('backToTripsBtn').addEventListener('click', () => {
+        state.activeTripId = null;
+        render();
+    });
+    document.getElementById('profileBtn').addEventListener('click', openProfileModal);
+    document.getElementById('fabAddExpense').addEventListener('click', openAddExpenseModal);
+    document.getElementById('modeToggleBtn').addEventListener('click', () => {
+        state.liveApiMode = !state.liveApiMode;
+        render();
+        showToast(state.liveApiMode ? 'Switched to Spring Boot API (/api/*)' : 'Switched to Demo Mode');
+    });
+
+    render();
+</script>
+</body>
+</html>
